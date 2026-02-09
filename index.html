@@ -1,0 +1,1671 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW" class="text-[17px]">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>佳樂身心診所 - 預約管理系統</title>
+    
+    <!-- 基礎套件載入 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use a specific version of babel-standalone to ensure stability -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700;900&display=swap" rel="stylesheet">
+    
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              brand: {
+                yellow: '#f9e076',
+                olive: '#d4ca91',
+                orange: '#ffb85f',
+                dark: '#44403c'
+              }
+            },
+            borderRadius: {
+              '4xl': '2rem',
+              '5xl': '3rem',
+            }
+          }
+        }
+      }
+    </script>
+
+    <style>
+      body { 
+        font-family: 'Noto Sans TC', sans-serif; 
+        color: #44403c; 
+        background-color: #fffef9;
+      }
+      ::-webkit-scrollbar { width: 8px; height: 8px; }
+      ::-webkit-scrollbar-track { background: #fffef0; }
+      ::-webkit-scrollbar-thumb { background: #ffb85f; border-radius: 10px; }
+      ::-webkit-scrollbar-thumb:hover { background: #f9e076; }
+
+      @media print {
+        @page {
+          size: A4;
+          margin: 1cm;
+        }
+        body {
+          background-color: white !important;
+          -webkit-print-color-adjust: exact;
+        }
+        aside, nav, button, input, .print-hidden {
+          display: none !important;
+        }
+        main {
+          padding: 0 !important;
+          margin: 0 !important;
+        }
+        .salary-slip {
+          page-break-after: always;
+          border: 1px solid #eee !important;
+          padding: 2rem !important;
+        }
+      }
+      
+      /* Loading Spinner */
+      #loading {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        background: #fffef9;
+        z-index: 9999;
+        font-weight: bold;
+        color: #ffb85f;
+        flex-direction: column;
+        gap: 1rem;
+      }
+    </style>
+
+    <script type="importmap">
+{
+  "imports": {
+    "lucide-react": "https://esm.sh/lucide-react@0.474.0",
+    "react": "https://esm.sh/react@19.0.0",
+    "react-dom/client": "https://esm.sh/react-dom@19.0.0/client",
+    "date-fns": "https://esm.sh/date-fns@4.1.0",
+    "react/": "https://esm.sh/react@^19.2.4/"
+  }
+}
+</script>
+  <link rel="stylesheet" href="/index.css">
+</head>
+  <body class="antialiased overflow-x-hidden overflow-y-auto">
+    <div id="root"></div>
+    <div id="loading">
+        <svg class="animate-spin h-10 w-10 text-brand-orange" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+        <span>系統載入中...</span>
+    </div>
+
+    <script type="text/babel" data-type="module">
+      import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { format, addDays, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, isToday } from 'date-fns';
+      import { 
+        Plus, ChevronLeft, ChevronRight, Calendar, CheckCircle, Banknote, Trash2, RotateCcw, 
+        AlertTriangle, Coffee, Sparkles, Filter, FileText, Info, CalendarDays, X, UserMinus, 
+        MousePointer2, Settings, Menu, LogOut, User as UserIcon, BarChart3, 
+        DollarSign, Briefcase, Printer, PieChart, Users, ReceiptText, 
+        ChevronDown, ChevronUp, UserCheck, TrendingUp, ClipboardList, Stethoscope, 
+        Shield, Database, Download, Upload, UserRound, LayoutGrid, List
+      } from 'lucide-react';
+
+      // --- 1. INITIAL DATA ---
+
+      const INITIAL_THERAPISTS = [
+        { id: 't1', name: '陳心理師', category: '心理' },
+        { id: 't2', name: '林物理治療師', category: '職能' },
+        { id: 't3', name: '王職能治療師', category: '職能' },
+        { id: 't_rtms', name: '執行醫師', category: 'rTMS' },
+      ];
+
+      const INITIAL_TREATMENTS = [
+        { id: 'tr1', name: '心理衡鑑', patientPrice: 2000, therapistFee: 1000, durationMinutes: 60, category: '心理' },
+        { id: 'tr2', name: '個別心理治療', patientPrice: 1600, therapistFee: 800, durationMinutes: 50, category: '心理' },
+        { id: 'tr_other_psy', name: '其他', patientPrice: 0, therapistFee: 0, durationMinutes: 30, category: '心理' },
+        { id: 'tr3', name: '職能發展評估', patientPrice: 1200, therapistFee: 600, durationMinutes: 40, category: '職能' },
+        { id: 'tr4', name: '精細動作訓練', patientPrice: 800, therapistFee: 400, durationMinutes: 30, category: '職能' },
+        { id: 'tr_other_ot', name: '其他', patientPrice: 0, therapistFee: 0, durationMinutes: 30, category: '職能' },
+        { id: 'tr_rtms', name: 'rTMS', patientPrice: 3500, therapistFee: 0, durationMinutes: 30, category: 'rTMS' },
+        { id: 'tr_rtms_free', name: 'rTMS (送)', patientPrice: 0, therapistFee: 0, durationMinutes: 30, category: 'rTMS' },
+        { id: 'tr_rtms_short', name: 'rTMS(短療程)', patientPrice: 2500, therapistFee: 0, durationMinutes: 30, category: 'rTMS' },
+        { id: 'tr_other_rtms', name: '其他', patientPrice: 0, therapistFee: 0, durationMinutes: 30, category: 'rTMS' },
+      ];
+
+      const INITIAL_USERS = [
+        { id: 'u1', username: 'jiale', password: 'jiale', name: '管理員', role: 'admin' },
+        { id: 'u2', username: 'staff', password: 'staff', name: '櫃檯人員', role: 'staff' },
+      ];
+
+      const today = new Date().toISOString().split('T')[0];
+
+      const MOCK_APPOINTMENTS = [
+        {
+          id: 'a1',
+          patientName: '張大山',
+          patientPhone: '0912-345-678',
+          date: today,
+          time: '09:00',
+          therapistId: 't1',
+          treatmentId: 'tr1',
+          status: 'completed',
+          patientPrice: 2000,
+          therapistFee: 1000,
+          paidAmount: 2000,
+          isPaid: true,
+          createdAt: Date.now(),
+        }
+      ];
+
+      // --- 2. DATA SERVICE ---
+
+      const KEYS = {
+        THERAPISTS: 'jiale_therapists',
+        TREATMENTS: 'jiale_treatments',
+        APPOINTMENTS: 'jiale_appointments',
+        USERS: 'jiale_users',
+      };
+
+      const DataService = {
+        getTherapists: () => {
+          const data = localStorage.getItem(KEYS.THERAPISTS);
+          return data ? JSON.parse(data) : INITIAL_THERAPISTS;
+        },
+        saveTherapists: (data) => {
+          localStorage.setItem(KEYS.THERAPISTS, JSON.stringify(data));
+        },
+
+        getTreatments: () => {
+          const data = localStorage.getItem(KEYS.TREATMENTS);
+          return data ? JSON.parse(data) : INITIAL_TREATMENTS;
+        },
+        saveTreatments: (data) => {
+          localStorage.setItem(KEYS.TREATMENTS, JSON.stringify(data));
+        },
+
+        getAppointments: () => {
+          const data = localStorage.getItem(KEYS.APPOINTMENTS);
+          return data ? JSON.parse(data) : MOCK_APPOINTMENTS;
+        },
+        saveAppointments: (data) => {
+          localStorage.setItem(KEYS.APPOINTMENTS, JSON.stringify(data));
+        },
+
+        getUsers: () => {
+          const data = localStorage.getItem(KEYS.USERS);
+          return data ? JSON.parse(data) : INITIAL_USERS;
+        },
+        saveUsers: (data) => {
+          localStorage.setItem(KEYS.USERS, JSON.stringify(data));
+        },
+      };
+
+      // --- 3. SHARED COMPONENTS (Defined FIRST) ---
+
+      const JialeLogo = ({ className = "w-10 h-10", color = "#ffb85f" }) => (
+        <svg viewBox="0 0 100 100" className={className} fill="none" xmlns="http://www.w3.org/2000/svg">
+          <path d="M45 15C30 15 18 27 18 42C18 65 40 85 82 85C70 85 58 75 58 60C58 45 65 35 75 25C65 18 55 15 45 15Z" fill="#f9e076" />
+          <circle cx="70" cy="45" r="12" fill={color} />
+          <path d="M62 48C58 45 58 40 62 37" stroke={color} strokeWidth="4" strokeLinecap="round" />
+          <path d="M78 48C82 45 82 40 78 37" stroke={color} strokeWidth="4" strokeLinecap="round" />
+        </svg>
+      );
+
+      const Button = ({ 
+        children, 
+        variant = 'primary', 
+        size = 'md', 
+        className = '', 
+        icon,
+        type = 'button',
+        ...props 
+      }) => {
+        const baseStyles = "inline-flex items-center justify-center rounded-[1.5rem] font-black transition-all focus:outline-none focus:ring-4 focus:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none active:scale-[0.96]";
+        
+        const variants = {
+          primary: "bg-[#ffb85f] text-white hover:bg-[#ffa726] focus:ring-[#ffb85f] shadow-xl shadow-[#ffb85f]/20",
+          secondary: "bg-white text-stone-700 border-2 border-stone-100 hover:bg-stone-50 focus:ring-brand-yellow shadow-md",
+          danger: "bg-red-50 text-red-600 border-2 border-red-100 hover:bg-red-100 focus:ring-red-500",
+          success: "bg-emerald-50 text-emerald-700 border-2 border-emerald-100 hover:bg-emerald-100 focus:ring-emerald-500",
+          ghost: "bg-transparent text-stone-500 hover:bg-stone-100 focus:ring-stone-400",
+        };
+
+        const sizes = {
+          sm: "h-11 px-6 text-sm",
+          md: "h-14 px-8 text-lg rounded-[1.2rem]",
+          lg: "h-16 px-10 text-xl rounded-[1.5rem]",
+          xl: "h-20 px-12 text-2xl rounded-[1.8rem]",
+        };
+
+        return (
+          <button 
+            type={type}
+            className={`${baseStyles} ${variants[variant]} ${sizes[size]} ${className}`}
+            {...props}
+          >
+            {icon && <span className="mr-3">{icon}</span>}
+            {children}
+          </button>
+        );
+      };
+
+      const Modal = ({ isOpen, onClose, title, children, footer }) => {
+        if (!isOpen) return null;
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-8 bg-black/60 backdrop-blur-md transition-opacity">
+            <div className="bg-white rounded-[2.5rem] shadow-3xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[95vh] border border-white/20">
+              <div className="flex items-center justify-between px-10 py-8 border-b border-stone-50 bg-stone-50/30">
+                <h3 className="text-2xl font-black text-stone-800 tracking-tight">{title}</h3>
+                <button 
+                  onClick={onClose}
+                  className="text-stone-400 hover:text-stone-600 transition-all p-2 rounded-2xl hover:bg-stone-100"
+                >
+                  <X size={32} />
+                </button>
+              </div>
+              
+              <div className="p-10 overflow-y-auto">
+                {children}
+              </div>
+
+              {footer && (
+                <div className="px-10 py-8 bg-stone-50 border-t border-stone-100 flex justify-end gap-5">
+                  {footer}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      };
+
+      const StatusBadge = ({ status }) => {
+        const styles = {
+          'scheduled': 'bg-amber-50 text-amber-700 ring-amber-200/50',
+          'checked-in': 'bg-yellow-50 text-yellow-800 ring-yellow-200/50',
+          'completed': 'bg-emerald-50 text-emerald-700 ring-emerald-200/50',
+          'cancelled': 'bg-stone-100 text-stone-500 ring-stone-200/50',
+          'noshow': 'bg-red-50 text-red-700 ring-red-200/50',
+        };
+
+        const labels = {
+          'scheduled': '預約中',
+          'checked-in': '已報到',
+          'completed': '已報到繳費',
+          'cancelled': '已取消',
+          'noshow': '缺席',
+        };
+
+        return (
+          <span className={`inline-flex items-center rounded-2xl px-4 py-1.5 text-xs font-black uppercase tracking-widest ring-1 ring-inset ${styles[status]}`}>
+            {labels[status]}
+          </span>
+        );
+      };
+
+      const TabButton = ({ active, onClick, icon, children }) => (
+        <button 
+          onClick={onClick} 
+          className={`flex items-center gap-3 px-8 py-5 rounded-[1.8rem] text-lg font-black transition-all whitespace-nowrap ${active ? 'bg-stone-900 text-white shadow-xl translate-y-[-2px]' : 'bg-white text-stone-400 border-2 border-stone-50 hover:bg-stone-50'}`}
+        >
+          {React.cloneElement(icon, { strokeWidth: 3 })} 
+          {children}
+        </button>
+      );
+
+      const SummaryCard = ({ title, value, icon, color }) => {
+        const colors = { 
+          amber: 'bg-brand-orange text-white shadow-brand-orange/20', 
+          stone: 'bg-stone-100 text-stone-600 shadow-stone-200/20', 
+          emerald: 'bg-emerald-100 text-emerald-700 shadow-emerald-200/20', 
+          red: 'bg-red-50 text-red-600 shadow-red-200/20' 
+        };
+        return (
+          <div className="bg-white p-8 rounded-[2.5rem] border border-stone-100 shadow-xl flex items-center gap-6 hover:scale-[1.03] transition-all">
+            <div className={`w-16 h-16 rounded-[1.5rem] flex items-center justify-center ${colors[color]} shadow-lg`}>
+              {React.cloneElement(icon, { size: 32, strokeWidth: 2.5 })}
+            </div>
+            <div>
+              <p className="text-[10px] font-black text-stone-400 uppercase tracking-widest mb-1">{title}</p>
+              <p className="text-2xl font-black text-stone-800 leading-none tracking-tighter">{value}</p>
+            </div>
+          </div>
+        );
+      };
+
+      const StatItem = ({title, val, icon, color}) => (
+        <div className="bg-white p-6 rounded-[2rem] border border-stone-100 shadow-xl shadow-stone-200/50 flex items-center justify-between group hover:scale-[1.02] transition-all">
+            <div><p className="text-[10px] text-stone-400 font-black uppercase tracking-widest mb-2">{title}</p><p className="text-3xl font-black text-stone-800 tracking-tighter">{val}</p></div>
+            <div className={`h-16 w-16 ${color} rounded-2xl flex items-center justify-center shadow-md`}>{React.cloneElement(icon, { size: 32, strokeWidth: 2.5 })}</div>
+        </div>
+      );
+
+      // --- 4. VIEWS (Login, Schedule, Reports, Settings) ---
+
+      const LoginView = ({ users, onLogin }) => {
+        const [username, setUsername] = useState('');
+        const [password, setPassword] = useState('');
+        const [error, setError] = useState('');
+
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          setError('');
+          const user = users.find(u => u.username === username && u.password === password);
+          if (user) onLogin(user);
+          else setError('帳號或密碼錯誤');
+        };
+
+        return (
+          <div className="h-screen w-screen bg-[#fffef9] flex items-center justify-center p-4 md:p-8 relative overflow-hidden fixed inset-0 z-[100]">
+            <div className="fixed top-[-15%] left-[-10%] w-[50%] h-[50%] bg-brand-yellow/30 rounded-full blur-[120px] pointer-events-none animate-pulse"></div>
+            <div className="fixed bottom-[-15%] right-[-10%] w-[50%] h-[50%] bg-brand-orange/20 rounded-full blur-[120px] pointer-events-none"></div>
+
+            <div className="w-full max-w-xl bg-white/80 backdrop-blur-2xl rounded-[4rem] shadow-[0_40px_100px_-20px_rgba(255,184,95,0.2)] border border-white/60 overflow-hidden relative z-10 flex flex-col scale-95 md:scale-100 transition-all duration-700 border-2">
+              <div className="pt-12 pb-8 text-center bg-white/40">
+                <div className="inline-flex items-center justify-center w-24 h-24 bg-white rounded-[2.5rem] mb-8 shadow-xl shadow-brand-orange/10 border border-brand-yellow/20">
+                  <JialeLogo className="w-16 h-16" />
+                </div>
+                <h1 className="text-5xl font-black text-stone-800 tracking-tighter leading-none mb-4">佳樂身心診所</h1>
+                <p className="text-brand-orange font-black uppercase text-xs tracking-[0.5em]">Cheer Clinic Management</p>
+              </div>
+
+              <form onSubmit={handleSubmit} className="p-10 md:p-14 space-y-8">
+                <div className="space-y-3">
+                  <label className="block text-xs font-black text-brand-olive uppercase tracking-[0.2em] ml-2">帳號 Username</label>
+                  <input 
+                    type="text" 
+                    required 
+                    autoFocus
+                    className="w-full rounded-[1.8rem] border-stone-100 border-2 p-5 focus:ring-4 focus:ring-brand-yellow/30 focus:border-brand-orange outline-none transition-all font-bold bg-white text-xl shadow-inner" 
+                    placeholder="請輸入帳號" 
+                    value={username} 
+                    onChange={e => setUsername(e.target.value)} 
+                  />
+                </div>
+                
+                <div className="space-y-3">
+                  <label className="block text-xs font-black text-brand-olive uppercase tracking-[0.2em] ml-2">密碼 Password</label>
+                  <input 
+                    type="password" 
+                    required 
+                    className="w-full rounded-[1.8rem] border-stone-100 border-2 p-5 focus:ring-4 focus:ring-brand-yellow/30 focus:border-brand-orange outline-none transition-all font-bold bg-white text-xl shadow-inner" 
+                    placeholder="請輸入密碼" 
+                    value={password} 
+                    onChange={e => setPassword(e.target.value)} 
+                  />
+                </div>
+
+                {error && (
+                  <div className="p-4 bg-red-50 text-red-500 text-lg rounded-[1.5rem] text-center font-bold border-2 border-red-100/50 animate-bounce">
+                    {error}
+                  </div>
+                )}
+
+                <Button type="submit" size="xl" className="w-full rounded-[1.8rem] shadow-xl shadow-brand-orange/20 mt-4 transition-transform hover:scale-[1.02]">
+                  開啟管理平台
+                </Button>
+              </form>
+              
+              <div className="bg-stone-50/50 px-8 py-6 text-center text-[10px] text-stone-400 font-bold tracking-[0.3em] uppercase border-t border-stone-50">
+                 Professional Edition • Soft Modern Interface
+              </div>
+            </div>
+          </div>
+        );
+      };
+
+      const WEEKDAYS_SHORT = ['日', '一', '二', '三', '四', '五', '六'];
+      const WEEKDAYS = ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+      const ScheduleView = ({
+        appointments,
+        therapists,
+        treatments,
+        onAddAppointment,
+        onUpdateAppointment,
+        onDeleteAppointment,
+      }) => {
+        const [viewMode, setViewMode] = useState('day'); // 'day', 'week', 'month'
+        const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
+        const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+        const [isCalendarOpen, setIsCalendarOpen] = useState(false);
+        const [calendarMonth, setCalendarMonth] = useState(new Date());
+        const [activeTab, setActiveTab] = useState('all');
+        const [pendingAction, setPendingAction] = useState(null);
+        const [modalNotes, setModalNotes] = useState('');
+
+        const calendarRef = useRef(null);
+
+        const [formCategory, setFormCategory] = useState('心理');
+        const [formData, setFormData] = useState({
+          patientName: '',
+          patientPhone: '',
+          time: '09:00',
+          therapistId: '',
+          treatmentId: '',
+          notes: '',
+          customPatientPrice: '',
+          customTherapistFee: '',
+        });
+
+        useEffect(() => {
+          if (pendingAction) {
+              setModalNotes(pendingAction.appointment.notes || '');
+          }
+        }, [pendingAction]);
+
+        useEffect(() => {
+          if (isAddModalOpen) {
+            setFormData(prev => ({ ...prev, therapistId: '', treatmentId: '', customPatientPrice: '', customTherapistFee: '' }));
+          }
+        }, [formCategory, isAddModalOpen]);
+
+        useEffect(() => {
+          const handleClickOutside = (event) => {
+            if (calendarRef.current && !calendarRef.current.contains(event.target)) {
+              setIsCalendarOpen(false);
+            }
+          };
+          if (isCalendarOpen) {
+            document.addEventListener('mousedown', handleClickOutside);
+          }
+          return () => document.removeEventListener('mousedown', handleClickOutside);
+        }, [isCalendarOpen]);
+
+        const filteredTherapists = useMemo(() => {
+          return therapists.filter(t => t.category === formCategory);
+        }, [therapists, formCategory]);
+
+        const filteredTreatments = useMemo(() => {
+          if (!formData.therapistId) return [];
+          const therapist = therapists.find(t => t.id === formData.therapistId);
+          if (!therapist) return [];
+          return treatments.filter(tr => tr.category === therapist.category);
+        }, [formData.therapistId, therapists, treatments]);
+
+        const selectedTreatmentObj = useMemo(() => {
+          return treatments.find(t => t.id === formData.treatmentId);
+        }, [formData.treatmentId, treatments]);
+
+        const isOtherTreatment = useMemo(() => {
+          return selectedTreatmentObj?.name === '其他';
+        }, [selectedTreatmentObj]);
+
+        const parseLocal = (dateStr) => {
+          const [y, m, d] = dateStr.split('-').map(Number);
+          return new Date(y, m - 1, d);
+        };
+
+        const dailyAppointments = useMemo(() => {
+          if (viewMode === 'day') {
+            return appointments
+              .filter(apt => apt.date === selectedDate)
+              .sort((a, b) => a.time.localeCompare(b.time));
+          }
+          return [];
+        }, [appointments, selectedDate, viewMode]);
+
+        // Helpers for Week and Month views
+        const weekDates = useMemo(() => {
+          if (viewMode !== 'week') return [];
+          const current = parseLocal(selectedDate);
+          const start = startOfWeek(current);
+          return eachDayOfInterval({ start, end: addDays(start, 6) });
+        }, [selectedDate, viewMode]);
+
+        const monthDates = useMemo(() => {
+          if (viewMode !== 'month') return [];
+          const current = parseLocal(selectedDate);
+          const start = startOfWeek(startOfMonth(current));
+          const end = endOfWeek(endOfMonth(current));
+          return eachDayOfInterval({ start, end });
+        }, [selectedDate, viewMode]);
+
+        const getAppointmentsForDate = (dateStr) => {
+          return appointments.filter(apt => apt.date === dateStr).sort((a, b) => a.time.localeCompare(b.time));
+        };
+
+        const stats = useMemo(() => {
+          const total = dailyAppointments.length;
+          const completed = dailyAppointments.filter(a => a.status === 'completed').length;
+          const revenue = dailyAppointments.reduce((acc, curr) => acc + (curr.isPaid ? curr.paidAmount : 0), 0);
+          return { total, completed, revenue };
+        }, [dailyAppointments]);
+
+        const triggerCheckIn = (apt) => {
+          setPendingAction({
+              type: 'checkin',
+              appointment: apt,
+              title: '確認報到與繳費',
+              message: `您即將辦理「${apt.patientName}」的報到，並收取款項 $${apt.patientPrice}。此操作將同時標記為完成治療。`,
+              confirmText: '確認收款',
+              confirmVariant: 'primary'
+          });
+        };
+
+        const handleConfirmAction = () => {
+          if (!pendingAction) return;
+          const { type, appointment: apt } = pendingAction;
+          const commonUpdates = { notes: modalNotes };
+
+          if (type === 'checkin') {
+              onUpdateAppointment(apt.id, { ...commonUpdates, status: 'completed', isPaid: true, paidAmount: apt.patientPrice });
+          } else if (type === 'reset') {
+              onUpdateAppointment(apt.id, { ...commonUpdates, status: 'scheduled', isPaid: false, paidAmount: 0 });
+          } else if (type === 'cancel') {
+              onUpdateAppointment(apt.id, { ...commonUpdates, status: 'cancelled' });
+          } else if (type === 'delete') {
+              onDeleteAppointment(apt.id);
+          }
+          setPendingAction(null);
+        };
+
+        const handleNavigate = (direction) => {
+           const current = parseLocal(selectedDate);
+           let newDate;
+           if (viewMode === 'day') newDate = addDays(current, direction);
+           else if (viewMode === 'week') newDate = addDays(current, direction * 7);
+           else if (viewMode === 'month') newDate = addMonths(current, direction);
+           setSelectedDate(format(newDate, 'yyyy-MM-dd'));
+        };
+
+        const handleSelectCalendarDate = (date) => {
+          setSelectedDate(format(date, 'yyyy-MM-dd'));
+          setIsCalendarOpen(false);
+          setViewMode('day'); // Jump to day view when picking from dropdown
+        };
+
+        const handleSubmit = (e) => {
+          e.preventDefault();
+          const treatment = treatments.find(t => t.id === formData.treatmentId);
+          if (!treatment) return;
+
+          let pPrice = treatment.patientPrice;
+          let tFee = treatment.therapistFee;
+
+          if (isOtherTreatment) {
+              pPrice = parseFloat(formData.customPatientPrice) || 0;
+              tFee = parseFloat(formData.customTherapistFee) || 0;
+              if (!formData.notes.trim()) {
+                  alert('選擇「其他」項目時，請務必於備註欄說明原因。');
+                  return;
+              }
+          }
+
+          onAddAppointment({
+            ...formData,
+            date: selectedDate,
+            status: 'scheduled',
+            patientPrice: pPrice,
+            therapistFee: tFee,
+            paidAmount: 0,
+            isPaid: false,
+          });
+          setIsAddModalOpen(false);
+          setFormData({ patientName: '', patientPhone: '', time: '09:00', therapistId: '', treatmentId: '', notes: '', customPatientPrice: '', customTherapistFee: '' });
+        };
+
+        const categories = ['心理', '職能', 'rTMS'];
+
+        // --- Render Helpers for different views ---
+
+        const AppointmentCard = ({ apt, simple = false }) => {
+            const therapist = therapists.find(t => t.id === apt.therapistId);
+            const treatment = treatments.find(t => t.id === apt.treatmentId);
+            const categoryColors = { '心理': 'bg-purple-100 text-purple-600', '職能': 'bg-blue-100 text-blue-600', 'rTMS': 'bg-emerald-100 text-emerald-600' };
+            const statusColors = { 'scheduled': 'border-l-4 border-amber-400', 'checked-in': 'border-l-4 border-yellow-400', 'completed': 'border-l-4 border-emerald-400', 'cancelled': 'border-l-4 border-stone-300 opacity-60', 'noshow': 'border-l-4 border-red-400' };
+
+            if (simple) {
+              return (
+                <div 
+                  onClick={() => { setSelectedDate(apt.date); setViewMode('day'); }}
+                  className={`p-3 bg-white rounded-xl shadow-sm border border-stone-100 cursor-pointer hover:shadow-md transition-all ${statusColors[apt.status] || ''}`}
+                >
+                  <div className="flex justify-between items-center mb-1">
+                    <span className="font-black text-stone-800 text-sm">{apt.time}</span>
+                    <span className={`text-[10px] px-1.5 py-0.5 rounded-md font-bold ${categoryColors[therapist?.category] || 'bg-stone-100'}`}>{therapist?.category}</span>
+                  </div>
+                  <div className="font-bold text-stone-700 truncate">{apt.patientName}</div>
+                  <div className="text-[10px] text-stone-400 truncate">{treatment?.name}</div>
+                </div>
+              );
+            }
+
+            return (
+                <div className="p-6 md:p-8 hover:bg-amber-50/40 rounded-[1.5rem] transition-all flex flex-col xl:flex-row xl:items-center justify-between gap-6 group">
+                    <div className="flex items-start gap-6 flex-1">
+                        <div className="min-w-[80px] flex flex-col items-center justify-center bg-stone-100 group-hover:bg-white rounded-2xl py-4 shadow-inner border border-stone-200/50">
+                            <span className="text-xl font-black text-stone-800 tracking-tight">{apt.time}</span>
+                        </div>
+                        <div className="flex-1 space-y-2">
+                            <div className="flex items-center gap-4 flex-wrap">
+                                <h4 className="font-black text-2xl text-stone-800">{apt.patientName}</h4>
+                                <StatusBadge status={apt.status} />
+                                {apt.isPaid && <span className="text-[10px] bg-amber-100 text-amber-700 px-3 py-1 rounded-full font-black uppercase tracking-widest shadow-sm">Paid ${apt.paidAmount}</span>}
+                                {therapist && <span className={`text-[10px] px-3 py-1 rounded-full font-black tracking-widest ${categoryColors[therapist.category] || 'bg-stone-100 text-stone-600'}`}>{therapist.category}</span>}
+                            </div>
+                            <p className="text-lg text-stone-500 font-bold">{treatment?.name || '未知項目'} <span className="text-stone-300 mx-2">/</span> {therapist?.name || '未知治療師'}</p>
+                            {apt.notes && <p className="mt-2 text-sm text-stone-400 italic flex items-center gap-2 bg-stone-50 p-3 rounded-xl"><FileText size={16} /> {apt.notes}</p>}
+                        </div>
+                    </div>
+                    <div className="flex items-center gap-3 shrink-0">
+                        {apt.status === 'scheduled' ? (
+                            <>
+                                <Button variant="primary" size="md" icon={<Banknote size={20} />} onClick={() => triggerCheckIn(apt)}>報到繳費</Button>
+                                <Button 
+                                    variant="danger" 
+                                    size="md" 
+                                    icon={<UserMinus size={20} />} 
+                                    onClick={() => setPendingAction({ 
+                                        type: 'cancel', 
+                                        appointment: apt, 
+                                        title: '個案請假 / 取消預約', 
+                                        message: `確定要取消 ${apt.patientName} 的預約？`, 
+                                        confirmText: '確定請假/取消', 
+                                        confirmVariant: 'danger' 
+                                    })}
+                                >
+                                    請假/取消
+                                </Button>
+                            </>
+                        ) : (
+                            <Button variant="secondary" size="md" icon={<RotateCcw size={20} />} onClick={() => setPendingAction({ type: 'reset', appointment: apt, title: '重設狀態', message: `確定重設 ${apt.patientName} 為預約中？`, confirmText: '確定重設', confirmVariant: 'danger' })}>重設</Button>
+                        )}
+                        <button onClick={() => setPendingAction({ type: 'delete', appointment: apt, title: '永久刪除', message: `確定要永久刪除這筆紀錄嗎？`, confirmText: '永久刪除', confirmVariant: 'danger' })} className="p-3 text-stone-300 hover:text-red-500 transition-all rounded-xl hover:bg-red-50"><Trash2 size={24}/></button>
+                    </div>
+                </div>
+            );
+        };
+
+        const renderDateLabel = () => {
+           const current = parseLocal(selectedDate);
+           if (viewMode === 'day') return format(current, 'MM月dd日');
+           if (viewMode === 'week') {
+              const start = startOfWeek(current);
+              const end = endOfWeek(current);
+              return `${format(start, 'MM/dd')} - ${format(end, 'MM/dd')}`;
+           }
+           if (viewMode === 'month') return format(current, 'yyyy年 MM月');
+        };
+
+        return (
+          <div className="space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            {/* Header: Date Navigation & View Switcher */}
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 bg-white p-6 md:p-8 rounded-[2rem] shadow-xl shadow-stone-200/50 border border-stone-100 relative">
+              <div className="flex flex-col md:flex-row items-center gap-6 w-full xl:w-auto">
+                  {/* Navigation Arrows & Label */}
+                  <div className="flex items-center gap-4 w-full md:w-auto justify-between md:justify-start">
+                      <button onClick={() => handleNavigate(-1)} className="p-3 md:p-4 bg-stone-50 rounded-xl text-stone-600 hover:bg-amber-100 hover:text-amber-700 transition-all border border-stone-100"><ChevronLeft size={24}/></button>
+                      
+                      <div className="relative" ref={calendarRef}>
+                        <button 
+                          onClick={() => {
+                            if(viewMode === 'day') {
+                                setIsCalendarOpen(!isCalendarOpen);
+                                setCalendarMonth(parseLocal(selectedDate));
+                            }
+                          }}
+                          className={`flex flex-col items-center px-4 min-w-[180px] rounded-2xl transition-all py-1 ${viewMode === 'day' ? 'group cursor-pointer hover:bg-stone-50' : 'cursor-default'}`}
+                        >
+                            <span className="text-xs font-black text-stone-400 uppercase tracking-widest mb-1 group-hover:text-amber-500">{format(parseLocal(selectedDate), 'yyyy')}</span>
+                            <span className="text-2xl md:text-3xl font-black text-stone-800 flex items-center gap-3">
+                                {viewMode === 'day' && <Calendar size={28} className="text-amber-500 group-hover:scale-110 transition-transform"/>}
+                                {renderDateLabel()}
+                                {viewMode === 'day' && <span className="text-amber-500/50">{WEEKDAYS[parseLocal(selectedDate).getDay()]}</span>}
+                            </span>
+                        </button>
+
+                        {isCalendarOpen && viewMode === 'day' && (
+                          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-4 z-50 bg-white rounded-[2rem] shadow-[0_32px_80px_-16px_rgba(0,0,0,0.2)] border border-stone-100 p-6 w-[320px] animate-in zoom-in-95 duration-200 origin-top">
+                            {/* Calendar Picker UI... reuse existing logic */}
+                            <div className="flex items-center justify-between mb-6">
+                              <button onClick={() => setCalendarMonth(subMonths(calendarMonth, 1))} className="p-2 hover:bg-stone-100 rounded-lg text-stone-400 hover:text-stone-800"><ChevronLeft size={20}/></button>
+                              <span className="font-black text-stone-800 text-lg">{format(calendarMonth, 'yyyy年 MM月')}</span>
+                              <button onClick={() => setCalendarMonth(addMonths(calendarMonth, 1))} className="p-2 hover:bg-stone-100 rounded-lg text-stone-400 hover:text-stone-800"><ChevronRight size={20}/></button>
+                            </div>
+                            <div className="grid grid-cols-7 gap-1 mb-2">
+                              {WEEKDAYS_SHORT.map(d => <div key={d} className="text-center text-[10px] font-black text-stone-300 uppercase py-1">{d}</div>)}
+                            </div>
+                            <div className="grid grid-cols-7 gap-1">
+                              {eachDayOfInterval({ start: startOfWeek(startOfMonth(calendarMonth)), end: endOfWeek(endOfMonth(calendarMonth)) }).map((day, i) => {
+                                const isSelected = isSameDay(day, parseLocal(selectedDate));
+                                const isCurrentMonth = isSameMonth(day, calendarMonth);
+                                return (
+                                  <button key={i} onClick={() => handleSelectCalendarDate(day)} className={`h-9 flex items-center justify-center rounded-xl text-sm font-black transition-all ${isSelected ? 'bg-amber-500 text-white shadow-lg shadow-amber-200' : isCurrentMonth ? 'text-stone-700 hover:bg-amber-50 hover:text-amber-600' : 'text-stone-200'}`}>{format(day, 'd')}</button>
+                                );
+                              })}
+                            </div>
+                            <div className="mt-6 pt-4 border-t border-stone-50 flex gap-2">
+                              <button onClick={() => handleSelectCalendarDate(new Date())} className="flex-1 py-2 text-xs font-black text-amber-600 bg-amber-50 rounded-lg hover:bg-amber-100 transition-all">回今天 Today</button>
+                              <button onClick={() => setIsCalendarOpen(false)} className="p-2 text-stone-300 hover:text-stone-600"><X size={20} /></button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      <button onClick={() => handleNavigate(1)} className="p-3 md:p-4 bg-stone-50 rounded-xl text-stone-600 hover:bg-amber-100 hover:text-amber-700 transition-all border border-stone-100"><ChevronRight size={24}/></button>
+                  </div>
+
+                  {/* View Switcher */}
+                  <div className="bg-stone-100 p-1 rounded-[1.2rem] flex gap-1 shadow-inner overflow-hidden w-full md:w-auto">
+                      <button onClick={() => setViewMode('day')} className={`flex-1 md:flex-none px-6 py-2.5 rounded-[0.9rem] text-sm font-black transition-all ${viewMode === 'day' ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-400 hover:text-stone-600'}`}>日 Day</button>
+                      <button onClick={() => setViewMode('week')} className={`flex-1 md:flex-none px-6 py-2.5 rounded-[0.9rem] text-sm font-black transition-all ${viewMode === 'week' ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-400 hover:text-stone-600'}`}>週 Week</button>
+                      <button onClick={() => setViewMode('month')} className={`flex-1 md:flex-none px-6 py-2.5 rounded-[0.9rem] text-sm font-black transition-all ${viewMode === 'month' ? 'bg-white text-stone-800 shadow-sm' : 'text-stone-400 hover:text-stone-600'}`}>月 Month</button>
+                  </div>
+              </div>
+
+              <div className="flex items-center gap-4 w-full xl:w-auto justify-end">
+                <Button onClick={() => setIsAddModalOpen(true)} size="md" icon={<Plus size={24} strokeWidth={3} />}>新增預約</Button>
+              </div>
+            </div>
+
+            {/* Content Body based on View Mode */}
+            
+            {/* --- DAY VIEW --- */}
+            {viewMode === 'day' && (
+                <>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 animate-in fade-in zoom-in-95 duration-300">
+                      <StatItem title="今日預約" val={`${stats.total} 位`} icon={<Calendar/>} color="bg-amber-50 text-amber-600" />
+                      <StatItem title="已完成" val={`${stats.completed} 位`} icon={<CheckCircle/>} color="bg-emerald-50 text-emerald-600" />
+                      <StatItem title="今日營收" val={`$${stats.revenue.toLocaleString()}`} icon={<Banknote/>} color="bg-yellow-50 text-yellow-600" />
+                    </div>
+
+                    <div className="bg-white rounded-[2rem] shadow-2xl shadow-stone-200/60 border border-stone-100 overflow-hidden animate-in slide-in-from-bottom-2 duration-300">
+                      <div className="border-b border-stone-100 px-8 py-4 flex gap-8 bg-stone-50/30">
+                          <button onClick={() => setActiveTab('all')} className={`pb-2 text-lg font-black transition-all border-b-4 ${activeTab === 'all' ? 'border-amber-500 text-stone-800' : 'border-transparent text-stone-400'}`}>全部排程</button>
+                          <button onClick={() => setActiveTab('unpaid')} className={`pb-2 text-lg font-black transition-all border-b-4 ${activeTab === 'unpaid' ? 'border-amber-500 text-stone-800' : 'border-transparent text-stone-400'}`}>待繳費</button>
+                      </div>
+
+                      <div className="divide-y divide-stone-50 p-4">
+                          {dailyAppointments.length === 0 ? (
+                              <div className="py-24 px-8 text-center flex flex-col items-center justify-center space-y-8 animate-in fade-in zoom-in-95 duration-700">
+                                <div className="relative">
+                                  <div className="w-32 h-32 md:w-40 md:h-40 bg-amber-50 rounded-[3rem] shadow-inner flex items-center justify-center text-amber-500 relative z-10 animate-bounce transition-all duration-1000">
+                                    <Coffee size={64} strokeWidth={1.2} className="md:w-20 md:h-20" />
+                                  </div>
+                                  <div className="absolute -top-4 -right-4 w-12 h-12 bg-yellow-100 rounded-2xl flex items-center justify-center text-amber-600 shadow-lg animate-pulse z-20">
+                                    <Sparkles size={24} />
+                                  </div>
+                                  <div className="absolute -bottom-2 -left-6 w-16 h-16 bg-brand-yellow/20 rounded-full blur-2xl z-0"></div>
+                                </div>
+                                
+                                <div className="max-w-md space-y-4">
+                                  <h3 className="text-3xl md:text-4xl font-black text-stone-800 tracking-tight">
+                                      今天暫時還沒有預約喔！
+                                  </h3>
+                                  <div className="space-y-2">
+                                      <p className="text-stone-400 font-bold text-lg md:text-xl leading-relaxed">
+                                          給自己倒杯咖啡，享受這片刻的悠閒。
+                                      </p>
+                                      <p className="text-amber-600/60 font-black text-sm uppercase tracking-[0.2em] flex items-center justify-center gap-2">
+                                          <MousePointer2 size={16} /> 點擊下方按鈕開始排程
+                                      </p>
+                                  </div>
+                                </div>
+                                
+                                <div className="pt-4">
+                                  <Button variant="primary" size="lg" onClick={() => setIsAddModalOpen(true)} icon={<Plus size={28} strokeWidth={3} />} className="shadow-2xl hover:scale-105 active:scale-95 transition-all px-12">
+                                      建立首筆預約
+                                  </Button>
+                                </div>
+                                <div className="absolute opacity-[0.03] pointer-events-none select-none -z-10 overflow-hidden inset-0 flex items-center justify-center">
+                                  <CalendarDays size={600} strokeWidth={0.5} className="rotate-12" />
+                                </div>
+                              </div>
+                          ) : (
+                              dailyAppointments
+                              .filter(a => activeTab === 'all' || (activeTab === 'unpaid' && !a.isPaid && a.status !== 'cancelled'))
+                              .map((apt) => <AppointmentCard key={apt.id} apt={apt} />)
+                          )}
+                      </div>
+                    </div>
+                </>
+            )}
+
+            {/* --- WEEK VIEW --- */}
+            {viewMode === 'week' && (
+                <div className="grid grid-cols-1 md:grid-cols-7 gap-4 animate-in slide-in-from-right-4 duration-300">
+                    {weekDates.map((day, i) => {
+                        const dateStr = format(day, 'yyyy-MM-dd');
+                        const dayApts = getAppointmentsForDate(dateStr);
+                        const isTodayDate = isToday(day);
+                        
+                        return (
+                            <div key={i} className={`flex flex-col gap-3 min-h-[400px] ${isTodayDate ? 'bg-amber-50/50 rounded-[2rem]' : ''}`}>
+                                <div className={`text-center p-4 rounded-2xl ${isTodayDate ? 'bg-amber-500 text-white shadow-lg' : 'bg-stone-50 text-stone-500'}`}>
+                                    <p className="text-xs font-black uppercase tracking-widest opacity-80">{format(day, 'EEE')}</p>
+                                    <p className="text-2xl font-black">{format(day, 'd')}</p>
+                                </div>
+                                <div className="space-y-3 flex-1 p-2">
+                                    {dayApts.map(apt => (
+                                        <AppointmentCard key={apt.id} apt={apt} simple={true} />
+                                    ))}
+                                    {dayApts.length === 0 && <div className="h-full flex items-center justify-center text-stone-300"><div className="w-1 h-1 bg-stone-200 rounded-full"></div></div>}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+            )}
+
+            {/* --- MONTH VIEW --- */}
+            {viewMode === 'month' && (
+                <div className="bg-white rounded-[2.5rem] shadow-xl p-6 animate-in zoom-in-95 duration-300">
+                    <div className="grid grid-cols-7 gap-2 mb-2">
+                        {WEEKDAYS_SHORT.map(d => <div key={d} className="text-center text-xs font-black text-stone-400 py-2">{d}</div>)}
+                    </div>
+                    <div className="grid grid-cols-7 gap-2">
+                        {monthDates.map((day, i) => {
+                            const dateStr = format(day, 'yyyy-MM-dd');
+                            const dayApts = getAppointmentsForDate(dateStr);
+                            const isCurrentMonth = isSameMonth(day, parseLocal(selectedDate));
+                            const isTodayDate = isToday(day);
+                            
+                            return (
+                                <div 
+                                    key={i} 
+                                    onClick={() => {
+                                        setSelectedDate(dateStr);
+                                        setViewMode('day');
+                                    }}
+                                    className={`
+                                        min-h-[100px] md:min-h-[140px] rounded-2xl p-2 md:p-3 border-2 transition-all cursor-pointer flex flex-col gap-1 md:gap-2 group relative overflow-hidden
+                                        ${isTodayDate ? 'border-amber-400 bg-amber-50' : 'border-transparent bg-stone-50 hover:border-stone-200'}
+                                        ${!isCurrentMonth ? 'opacity-30' : ''}
+                                    `}
+                                >
+                                    <span className={`text-sm md:text-lg font-black ${isTodayDate ? 'text-amber-600' : 'text-stone-400 group-hover:text-stone-600'}`}>{format(day, 'd')}</span>
+                                    
+                                    <div className="flex flex-wrap content-start gap-1">
+                                        {dayApts.slice(0, 4).map(apt => (
+                                            <div key={apt.id} className={`w-2 h-2 rounded-full ${
+                                                apt.status === 'completed' ? 'bg-emerald-400' : 
+                                                apt.status === 'scheduled' ? 'bg-amber-400' : 'bg-stone-300'
+                                            }`}></div>
+                                        ))}
+                                        {dayApts.length > 4 && <div className="text-[8px] font-black text-stone-400">+{dayApts.length - 4}</div>}
+                                    </div>
+                                    
+                                    {dayApts.length > 0 && (
+                                        <div className="mt-auto hidden md:block">
+                                            <div className="text-[10px] font-bold text-stone-500 bg-white/50 rounded-lg px-2 py-1 truncate">
+                                                {dayApts.length} 位預約
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+            )}
+
+            <Modal isOpen={!!pendingAction} onClose={() => setPendingAction(null)} title={pendingAction?.title || ''} footer={<><Button variant="secondary" size="md" onClick={() => setPendingAction(null)}>取消</Button><Button variant={pendingAction?.confirmVariant || 'primary'} size="md" onClick={handleConfirmAction}>{pendingAction?.confirmText}</Button></>}>
+              <div className="space-y-6">
+                  <div className="flex items-start gap-6 p-4 bg-stone-50 rounded-2xl">
+                      <div className={`p-4 rounded-xl shrink-0 ${pendingAction?.confirmVariant === 'danger' ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-600'}`}><AlertTriangle size={32} /></div>
+                      <p className="text-lg text-stone-600 font-bold leading-relaxed pt-1">{pendingAction?.message}</p>
+                  </div>
+                  {pendingAction?.type !== 'delete' && (
+                      <div>
+                          <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">薪資備註 Salary Notes</label>
+                          <textarea className="w-full border-2 rounded-2xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-bold bg-stone-50 text-base h-32 resize-none shadow-inner" placeholder="原因或薪資對帳說明..." value={modalNotes} onChange={e => setModalNotes(e.target.value)} />
+                      </div>
+                  )}
+              </div>
+            </Modal>
+
+            <Modal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} title="新增預約紀錄">
+              <form onSubmit={handleSubmit} className="space-y-6">
+                  <div className="grid grid-cols-2 gap-6">
+                       <div><label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">時間 Time</label><input type="time" required className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 text-lg" value={formData.time} onChange={e => setFormData({...formData, time: e.target.value})}/></div>
+                       <div><label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">日期 Date</label><div className="p-4 bg-stone-100 border-2 border-stone-100 rounded-xl text-stone-600 font-black text-lg">{selectedDate}</div></div>
+                  </div>
+                  <div><label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">個案姓名 Patient</label><input type="text" required placeholder="請輸入姓名" className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 text-lg" value={formData.patientName} onChange={e => setFormData({...formData, patientName: e.target.value})}/></div>
+                  
+                  <div>
+                    <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">預約科別 Category</label>
+                    <div className="flex gap-3 p-1.5 bg-stone-100 rounded-2xl mb-4 shadow-inner">
+                      {categories.map(cat => (
+                        <button key={cat} type="button" onClick={() => setFormCategory(cat)} className={`flex-1 py-2.5 text-sm font-black rounded-xl transition-all ${formCategory === cat ? 'bg-amber-500 text-white shadow-lg' : 'text-stone-400 hover:bg-stone-200'}`}>{cat}</button>
+                      ))}
+                    </div>
+
+                    <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">主責人員 Responsible Person ({formCategory})</label>
+                    <select required className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 appearance-none text-lg" value={formData.therapistId} onChange={e => setFormData({...formData, therapistId: e.target.value})}>
+                      <option value="">選擇治療師/醫師</option>
+                      {filteredTherapists.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">治療項目 Treatment</label>
+                    <select required disabled={!formData.therapistId} className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 appearance-none disabled:opacity-50 text-lg" value={formData.treatmentId} onChange={e => setFormData({...formData, treatmentId: e.target.value})}>
+                        <option value="">{formData.therapistId ? "選擇項目" : "請先選擇人員"}</option>
+                        {filteredTreatments.map(t => <option key={t.id} value={t.id}>{t.name} {t.name !== '其他' ? `(實收$${t.patientPrice})` : '(自定義收費)'}</option>)}
+                    </select>
+                  </div>
+
+                  {isOtherTreatment && (
+                      <div className="grid grid-cols-2 gap-6 animate-in zoom-in-95 duration-200">
+                          <div>
+                              <label className="block text-xs font-black uppercase tracking-widest mb-2 text-amber-600 flex items-center gap-2"><Banknote size={16}/> 自填實收金額</label>
+                              <input type="number" required placeholder="0" className="w-full border-2 border-amber-200 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-amber-50 text-lg shadow-inner" value={formData.customPatientPrice} onChange={e => setFormData({...formData, customPatientPrice: e.target.value})}/>
+                          </div>
+                          <div>
+                              <label className="block text-xs font-black uppercase tracking-widest mb-2 text-amber-600 flex items-center gap-2"><Sparkles size={16}/> 自填人員薪資</label>
+                              <input type="number" required placeholder="0" className="w-full border-2 border-amber-200 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-amber-50 text-lg shadow-inner" value={formData.customTherapistFee} onChange={e => setFormData({...formData, customTherapistFee: e.target.value})}/>
+                          </div>
+                      </div>
+                  )}
+
+                  <div>
+                      <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">預約備註 / 薪資說明 {isOtherTreatment ? <span className="text-red-500 font-black">(必填)</span> : "(選填)"}</label>
+                      <textarea className={`w-full border-2 rounded-2xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-bold bg-stone-50 text-base h-28 resize-none transition-all shadow-inner ${isOtherTreatment && !formData.notes ? 'border-amber-200' : ''}`} placeholder={isOtherTreatment ? "請務必說明選用「其他」項目的原因..." : "備註..."} value={formData.notes} required={isOtherTreatment} onChange={e => setFormData({...formData, notes: e.target.value})} />
+                  </div>
+
+                  <div className="mt-6 flex justify-end gap-4 pt-6 border-t border-stone-100">
+                      <Button variant="secondary" size="md" onClick={() => setIsAddModalOpen(false)}>取消</Button>
+                      <Button type="submit" size="md" disabled={!formData.treatmentId || (isOtherTreatment && (!formData.customPatientPrice || !formData.notes.trim()))}>建立預約</Button>
+                  </div>
+              </form>
+            </Modal>
+          </div>
+        );
+      };
+
+      const SettingsView = ({
+        currentUser,
+        therapists,
+        treatments,
+        users,
+        onUpdateTherapists,
+        onUpdateTreatments,
+        onUpdateUsers,
+      }) => {
+        const isAdmin = currentUser.role === 'admin';
+        const [activeTab, setActiveTab] = useState(isAdmin ? 'therapists' : 'data');
+        
+        const [isTherapistModalOpen, setIsTherapistModalOpen] = useState(false);
+        const [therapistForm, setTherapistForm] = useState({ name: '', category: '心理' });
+
+        const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
+        const [treatmentForm, setTreatmentForm] = useState({ 
+          name: '', 
+          category: '心理', 
+          patientPrice: '', 
+          therapistFee: '' 
+        });
+
+        const [confirmation, setConfirmation] = useState(null);
+
+        const handleExportData = () => {
+          const allData = { therapists, treatments, appointments: DataService.getAppointments(), users, exportDate: new Date().toISOString() };
+          const blob = new Blob([JSON.stringify(allData, null, 2)], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `佳樂診所備份_${new Date().toLocaleDateString().replace(/\//g, '-')}.json`;
+          a.click();
+        };
+
+        const handleImportData = (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = (event) => {
+            try {
+              const data = JSON.parse(event.target?.result);
+              setConfirmation({
+                  type: 'import_data',
+                  data: data,
+                  title: '確定還原備份資料？',
+                  message: '此操作將會「完全覆蓋」系統現有的所有資料（包含預約紀錄、人員設定等），且無法復原。請確認您已備份當前資料，是否繼續？',
+                  actionLabel: '確認還原覆蓋'
+              });
+            } catch (err) { alert('檔案格式錯誤，無法匯入。'); }
+          };
+          reader.readAsText(file);
+          e.target.value = '';
+        };
+
+        const executeConfirmation = () => {
+            if (!confirmation) return;
+            
+            if (confirmation.type === 'delete_therapist') {
+                onUpdateTherapists(therapists.filter(x => x.id !== confirmation.data));
+            } else if (confirmation.type === 'delete_treatment') {
+                onUpdateTreatments(treatments.filter(x => x.id !== confirmation.data));
+            } else if (confirmation.type === 'import_data') {
+                const data = confirmation.data;
+                if (data.therapists) onUpdateTherapists(data.therapists);
+                if (data.treatments) onUpdateTreatments(data.treatments);
+                if (data.users) onUpdateUsers(data.users);
+                if (data.appointments) DataService.saveAppointments(data.appointments);
+                window.location.reload();
+            }
+            setConfirmation(null);
+        };
+
+        const openTherapistModal = () => {
+          setTherapistForm({ name: '', category: '心理' });
+          setIsTherapistModalOpen(true);
+        };
+
+        const submitTherapist = (e) => {
+          e.preventDefault();
+          if (!therapistForm.name.trim()) return;
+          onUpdateTherapists([...therapists, { 
+            id: `t${Date.now()}`, 
+            name: therapistForm.name, 
+            category: therapistForm.category 
+          }]);
+          setIsTherapistModalOpen(false);
+        };
+
+        const openTreatmentModal = () => {
+          setTreatmentForm({ name: '', category: '心理', patientPrice: '', therapistFee: '' });
+          setIsTreatmentModalOpen(true);
+        };
+
+        const submitTreatment = (e) => {
+          e.preventDefault();
+          if (!treatmentForm.name.trim()) return;
+          
+          const pPrice = parseFloat(treatmentForm.patientPrice) || 0;
+          const tFee = parseFloat(treatmentForm.therapistFee) || 0;
+
+          onUpdateTreatments([...treatments, { 
+            id: `tr${Date.now()}`, 
+            name: treatmentForm.name, 
+            category: treatmentForm.category, 
+            patientPrice: pPrice, 
+            therapistFee: tFee, 
+            durationMinutes: 30 
+          }]);
+          setIsTreatmentModalOpen(false);
+        };
+
+        const CategoryBadge = ({ category }) => {
+          const colors = { '心理': 'bg-purple-100 text-purple-700', '職能': 'bg-blue-100 text-blue-700', 'rTMS': 'bg-emerald-100 text-emerald-700' };
+          return <span className={`inline-flex items-center px-3 md:px-4 py-1 rounded-full text-[10px] md:text-sm font-black uppercase tracking-widest ${colors[category] || 'bg-stone-100 text-stone-700'}`}>{category}</span>;
+        };
+
+        const categories = ['心理', '職能', 'rTMS'];
+
+        return (
+          <div className="space-y-6 md:space-y-12 pb-20 animate-in fade-in slide-in-from-bottom-6 duration-700">
+            <div className="bg-white rounded-3xl md:rounded-[2.5rem] shadow-xl shadow-stone-200/50 border border-stone-100 p-2 md:p-3 flex gap-2 md:gap-4 overflow-x-auto no-scrollbar scroll-smooth">
+              {isAdmin && (
+                  <>
+                      <Button variant={activeTab === 'therapists' ? 'primary' : 'ghost'} size="sm" className="whitespace-nowrap px-4 md:px-8 flex-shrink-0" onClick={() => setActiveTab('therapists')} icon={<Users size={18}/>}>人員名單</Button>
+                      <Button variant={activeTab === 'treatments' ? 'primary' : 'ghost'} size="sm" className="whitespace-nowrap px-4 md:px-8 flex-shrink-0" onClick={() => setActiveTab('treatments')} icon={<Stethoscope size={18}/>}>項目與薪資</Button>
+                      <Button variant={activeTab === 'users' ? 'primary' : 'ghost'} size="sm" className="whitespace-nowrap px-4 md:px-8 flex-shrink-0" onClick={() => setActiveTab('users')} icon={<Shield size={18}/>}>帳號</Button>
+                  </>
+              )}
+              <Button variant={activeTab === 'data' ? 'primary' : 'ghost'} size="sm" className="whitespace-nowrap px-4 md:px-8 flex-shrink-0" onClick={() => setActiveTab('data')} icon={<Database size={18}/>}>資料管理</Button>
+            </div>
+
+            <div className="bg-white rounded-3xl md:rounded-[3.5rem] shadow-3xl shadow-stone-200/50 border border-stone-100 overflow-hidden">
+              {activeTab === 'therapists' && isAdmin && (
+                  <div>
+                      <div className="px-6 md:px-12 py-6 md:py-10 border-b border-stone-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-stone-50/50">
+                          <div>
+                              <h3 className="text-xl md:text-3xl font-black text-stone-800">人員與醫師名單</h3>
+                              <p className="text-[10px] md:text-sm text-stone-400 font-bold uppercase tracking-widest mt-1">Personnel Management</p>
+                          </div>
+                          <Button onClick={openTherapistModal} size="md" className="w-full md:w-auto" icon={<Plus size={20} strokeWidth={3}/>}>新增人員</Button>
+                      </div>
+                      
+                      <div className="hidden md:block">
+                        <table className="w-full text-left">
+                            <thead className="bg-stone-50">
+                                <tr className="border-b border-stone-100">
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">人員姓名</th>
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">類別</th>
+                                    <th className="px-12 py-6 text-right font-black text-stone-400 uppercase tracking-widest text-xs">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-50 text-xl font-bold">
+                                {therapists.map(t => (
+                                    <tr key={t.id} className="hover:bg-amber-50/30 transition-all">
+                                        <td className="px-12 py-8">
+                                            <div className="flex items-center gap-5">
+                                                <div className="w-16 h-16 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center font-black text-2xl shadow-sm">{t.name[0]}</div>
+                                                <span className="font-black text-stone-800 text-2xl">{t.name}</span>
+                                            </div>
+                                        </td>
+                                        <td className="px-12 py-8"><CategoryBadge category={t.category} /></td>
+                                        <td className="px-12 py-8 text-right">
+                                            <button 
+                                              onClick={() => setConfirmation({
+                                                  type: 'delete_therapist',
+                                                  data: t.id,
+                                                  title: '刪除人員',
+                                                  message: `確定要刪除「${t.name}」嗎？刪除後無法復原，請確認。`,
+                                                  actionLabel: '確認刪除'
+                                              })} 
+                                              className="p-5 text-stone-300 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"
+                                            >
+                                                <Trash2 size={32}/>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                      </div>
+
+                      <div className="md:hidden divide-y divide-stone-50">
+                         {therapists.map(t => (
+                            <div key={t.id} className="p-5 flex items-center justify-between hover:bg-stone-50">
+                               <div className="flex items-center gap-4">
+                                  <div className="w-12 h-12 bg-amber-100 text-amber-600 rounded-xl flex items-center justify-center font-black text-lg">{t.name[0]}</div>
+                                  <div>
+                                     <p className="font-black text-stone-800">{t.name}</p>
+                                     <CategoryBadge category={t.category} />
+                                  </div>
+                               </div>
+                               <button 
+                                  onClick={() => setConfirmation({
+                                      type: 'delete_therapist',
+                                      data: t.id,
+                                      title: '刪除人員',
+                                      message: `確定要刪除「${t.name}」嗎？`,
+                                      actionLabel: '確認刪除'
+                                  })} 
+                                  className="p-3 text-stone-300 active:text-red-500"
+                               >
+                                  <Trash2 size={24}/>
+                               </button>
+                            </div>
+                         ))}
+                      </div>
+                  </div>
+              )}
+
+              {activeTab === 'treatments' && isAdmin && (
+                  <div>
+                      <div className="px-6 md:px-12 py-6 md:py-10 border-b border-stone-100 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-stone-50/50">
+                          <div>
+                              <h3 className="text-xl md:text-3xl font-black text-stone-800">項目與薪資設定</h3>
+                              <p className="text-[10px] md:text-sm text-stone-400 font-bold uppercase tracking-widest mt-1">Financial Settings</p>
+                          </div>
+                          <Button onClick={openTreatmentModal} size="md" className="w-full md:w-auto" icon={<Plus size={20} strokeWidth={3}/>}>新增項目</Button>
+                      </div>
+
+                      <div className="hidden md:block">
+                        <table className="w-full text-left">
+                            <thead className="bg-stone-50">
+                                <tr className="border-b border-stone-100">
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">項目名稱</th>
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">類別</th>
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">收款 (病人付)</th>
+                                    <th className="px-12 py-6 font-black text-stone-400 uppercase tracking-widest text-xs">薪資 (人員領)</th>
+                                    <th className="px-12 py-6 text-right font-black text-stone-400 uppercase tracking-widest text-xs">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-stone-50 text-xl font-bold">
+                                {treatments.map(tr => (
+                                    <tr key={tr.id} className="hover:bg-amber-50/30 transition-all">
+                                        <td className="px-12 py-8 font-black text-stone-800 text-2xl">{tr.name}</td>
+                                        <td className="px-12 py-8"><CategoryBadge category={tr.category} /></td>
+                                        <td className="px-12 py-8"><div className="flex items-center gap-3 text-stone-600"><Banknote size={24} className="text-stone-300"/>${tr.patientPrice.toLocaleString()}</div></td>
+                                        <td className="px-12 py-8"><div className="flex items-center gap-3 text-amber-600 font-black">+${tr.therapistFee.toLocaleString()}</div></td>
+                                        <td className="px-12 py-8 text-right">
+                                            <button 
+                                              onClick={() => setConfirmation({
+                                                  type: 'delete_treatment',
+                                                  data: tr.id,
+                                                  title: '刪除項目',
+                                                  message: `確定要刪除「${tr.name}」嗎？這不會影響歷史預約紀錄。`,
+                                                  actionLabel: '確認刪除'
+                                              })}
+                                              className="p-5 text-stone-300 hover:text-red-500 hover:bg-red-50 rounded-2xl transition-all"
+                                            >
+                                                <Trash2 size={32}/>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                      </div>
+
+                      <div className="md:hidden divide-y divide-stone-50">
+                         {treatments.map(tr => (
+                            <div key={tr.id} className="p-6 space-y-3">
+                               <div className="flex justify-between items-start">
+                                  <div>
+                                     <p className="font-black text-lg text-stone-800 leading-tight mb-1">{tr.name}</p>
+                                     <CategoryBadge category={tr.category} />
+                                  </div>
+                                  <button 
+                                      onClick={() => setConfirmation({
+                                          type: 'delete_treatment',
+                                          data: tr.id,
+                                          title: '刪除項目',
+                                          message: `確定要刪除「${tr.name}」嗎？`,
+                                          actionLabel: '確認刪除'
+                                      })}
+                                      className="p-2 text-stone-300"
+                                  >
+                                      <Trash2 size={20}/>
+                                  </button>
+                               </div>
+                               <div className="grid grid-cols-2 gap-3 pt-2">
+                                  <div className="bg-stone-50 p-3 rounded-xl border border-stone-100">
+                                     <p className="text-[10px] font-black text-stone-400 uppercase mb-1">收款(病人)</p>
+                                     <p className="font-black text-stone-700">${tr.patientPrice.toLocaleString()}</p>
+                                  </div>
+                                  <div className="bg-amber-50 p-3 rounded-xl border border-amber-100">
+                                     <p className="text-[10px] font-black text-amber-400 uppercase mb-1">薪資(人員)</p>
+                                     <p className="font-black text-brand-orange">${tr.therapistFee.toLocaleString()}</p>
+                                  </div>
+                               </div>
+                            </div>
+                         ))}
+                      </div>
+                  </div>
+              )}
+
+              {activeTab === 'users' && isAdmin && (
+                  <div className="p-6 md:p-12">
+                      <h3 className="text-xl md:text-3xl font-black text-stone-800 mb-6 md:mb-10">帳號權限管理</h3>
+                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 md:gap-10">
+                          {users.map(u => (
+                              <div key={u.id} className="p-6 md:p-10 border-2 md:border-4 border-stone-50 rounded-2xl md:rounded-[3rem] flex items-center justify-between bg-stone-50/30 hover:border-amber-200 transition-all group">
+                                  <div className="flex items-center gap-4 md:gap-6">
+                                      <div className="w-12 h-12 md:w-20 md:h-20 bg-white rounded-xl md:rounded-[2rem] flex items-center justify-center text-stone-400 shadow-lg group-hover:text-amber-500 transition-all"><UserRound size={24} className="md:w-10 md:h-10" /></div>
+                                      <div>
+                                          <p className="font-black text-stone-800 text-lg md:text-3xl">{u.name}</p>
+                                          <p className="text-[10px] md:text-sm text-stone-400 font-bold uppercase tracking-widest mt-0.5">{u.username} | {u.role}</p>
+                                      </div>
+                                  </div>
+                                  <Shield className={`${u.role === 'admin' ? 'text-amber-500' : 'text-stone-300'} md:w-12 md:h-12`} size={24} strokeWidth={2.5} />
+                              </div>
+                          ))}
+                      </div>
+                  </div>
+              )}
+
+              {activeTab === 'data' && (
+                  <div className="p-6 md:p-12 space-y-10 md:space-y-16">
+                      <div className="max-w-4xl">
+                          <h3 className="text-2xl md:text-4xl font-black text-stone-800 mb-2 md:mb-4">系統備份與還原</h3>
+                          <p className="text-stone-400 font-bold text-sm md:text-xl leading-relaxed">資料僅存放於本機瀏覽器。為防遺失，請務必定期下載備份。</p>
+                      </div>
+                      
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 md:gap-12">
+                          <div className="p-8 md:p-16 border-2 md:border-4 border-dashed border-stone-100 rounded-3xl md:rounded-[4rem] bg-stone-50/30 text-center hover:border-amber-200 transition-all">
+                              <div className="w-20 h-20 md:w-32 md:h-32 bg-amber-100 text-amber-600 rounded-[2rem] md:rounded-[3rem] flex items-center justify-center mx-auto mb-6 md:mb-10 shadow-xl shadow-amber-200/50"><Download size={32} className="md:w-16 md:h-16" /></div>
+                              <h4 className="text-xl md:text-3xl font-black text-stone-800 mb-2 md:mb-4">下載系統備份</h4>
+                              <p className="text-stone-400 text-[10px] md:text-sm font-bold mb-8 md:mb-12 uppercase tracking-widest">Full Backup to JSON</p>
+                              <Button variant="primary" size="lg" onClick={handleExportData} icon={<Download size={24}/>} className="w-full">立即匯出檔案</Button>
+                          </div>
+                          
+                          <div className="p-8 md:p-16 border-2 md:border-4 border-dashed border-stone-100 rounded-3xl md:rounded-[4rem] bg-stone-50/30 text-center hover:border-indigo-200 transition-all">
+                              <div className="w-20 h-20 md:w-32 md:h-32 bg-indigo-100 text-indigo-600 rounded-[2rem] md:rounded-[3rem] flex items-center justify-center mx-auto mb-6 md:mb-10 shadow-xl shadow-indigo-200/50"><Upload size={32} className="md:w-16 md:h-16" /></div>
+                              <h4 className="text-xl md:text-3xl font-black text-stone-800 mb-2 md:mb-4">還原備份資料</h4>
+                              <p className="text-stone-400 text-[10px] md:text-sm font-bold mb-8 md:mb-12 uppercase tracking-widest">Restore from JSON</p>
+                              <label className="block">
+                                  <span className="bg-white border-2 border-stone-100 text-stone-700 h-16 md:h-20 rounded-2xl md:rounded-3xl font-black cursor-pointer hover:bg-stone-50 flex items-center justify-center gap-3 transition-all text-sm md:text-xl shadow-lg">
+                                      <Upload size={24} /> 選取備份檔案
+                                  </span>
+                                  <input type="file" accept=".json" className="hidden" onChange={handleImportData} />
+                              </label>
+                          </div>
+                      </div>
+                  </div>
+              )}
+            </div>
+
+            <Modal isOpen={isTherapistModalOpen} onClose={() => setIsTherapistModalOpen(false)} title="新增人員">
+               <form onSubmit={submitTherapist} className="space-y-6">
+                  <div>
+                     <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">姓名 Name</label>
+                     <input 
+                       autoFocus
+                       type="text" 
+                       required 
+                       className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 text-lg" 
+                       placeholder="例如：陳醫師"
+                       value={therapistForm.name}
+                       onChange={e => setTherapistForm({...therapistForm, name: e.target.value})}
+                     />
+                  </div>
+                  <div>
+                     <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">科別 Category</label>
+                     <div className="flex gap-3">
+                       {categories.map(cat => (
+                         <button
+                           key={cat}
+                           type="button"
+                           onClick={() => setTherapistForm({...therapistForm, category: cat})}
+                           className={`flex-1 py-3 rounded-xl font-black transition-all ${therapistForm.category === cat ? 'bg-amber-500 text-white shadow-lg' : 'bg-stone-100 text-stone-400 hover:bg-stone-200'}`}
+                         >
+                           {cat}
+                         </button>
+                       ))}
+                     </div>
+                  </div>
+                  <div className="flex justify-end gap-4 pt-4 border-t border-stone-100 mt-6">
+                     <Button variant="secondary" onClick={() => setIsTherapistModalOpen(false)}>取消</Button>
+                     <Button type="submit" disabled={!therapistForm.name}>確認新增</Button>
+                  </div>
+               </form>
+            </Modal>
+
+            <Modal isOpen={isTreatmentModalOpen} onClose={() => setIsTreatmentModalOpen(false)} title="新增治療項目">
+               <form onSubmit={submitTreatment} className="space-y-6">
+                  <div>
+                     <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">項目名稱 Treatment Name</label>
+                     <input 
+                       autoFocus
+                       type="text" 
+                       required 
+                       className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 text-lg" 
+                       placeholder="例如：個別心理治療"
+                       value={treatmentForm.name}
+                       onChange={e => setTreatmentForm({...treatmentForm, name: e.target.value})}
+                     />
+                  </div>
+                  <div>
+                     <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">所屬科別 Category</label>
+                     <div className="flex gap-3">
+                       {categories.map(cat => (
+                         <button
+                           key={cat}
+                           type="button"
+                           onClick={() => setTreatmentForm({...treatmentForm, category: cat})}
+                           className={`flex-1 py-3 rounded-xl font-black transition-all ${treatmentForm.category === cat ? 'bg-amber-500 text-white shadow-lg' : 'bg-stone-100 text-stone-400 hover:bg-stone-200'}`}
+                         >
+                           {cat}
+                         </button>
+                       ))}
+                     </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                      <div>
+                         <label className="block text-xs font-black uppercase tracking-widest mb-2 text-stone-400">病人收費 Price</label>
+                         <input 
+                           type="number" 
+                           className="w-full border-2 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-stone-50 text-lg" 
+                           placeholder="0"
+                           value={treatmentForm.patientPrice}
+                           onChange={e => setTreatmentForm({...treatmentForm, patientPrice: e.target.value})}
+                         />
+                      </div>
+                      <div>
+                         <label className="block text-xs font-black uppercase tracking-widest mb-2 text-amber-500">人員薪資 Fee</label>
+                         <input 
+                           type="number" 
+                           className="w-full border-2 border-amber-200 rounded-xl p-4 outline-none focus:ring-4 focus:ring-amber-100 focus:border-amber-400 font-black bg-amber-50 text-lg" 
+                           placeholder="0"
+                           value={treatmentForm.therapistFee}
+                           onChange={e => setTreatmentForm({...treatmentForm, therapistFee: e.target.value})}
+                         />
+                      </div>
+                  </div>
+                  <div className="flex justify-end gap-4 pt-4 border-t border-stone-100 mt-6">
+                     <Button variant="secondary" onClick={() => setIsTreatmentModalOpen(false)}>取消</Button>
+                     <Button type="submit" disabled={!treatmentForm.name}>確認新增</Button>
+                  </div>
+               </form>
+            </Modal>
+
+            <Modal 
+               isOpen={!!confirmation} 
+               onClose={() => setConfirmation(null)} 
+               title={confirmation?.title || '確認操作'}
+               footer={
+                   <>
+                      <Button variant="secondary" onClick={() => setConfirmation(null)}>取消</Button>
+                      <Button variant="danger" onClick={executeConfirmation}>{confirmation?.actionLabel}</Button>
+                   </>
+               }
+            >
+               <div className="flex items-start gap-6 p-4 bg-red-50 rounded-2xl border border-red-100">
+                  <div className="p-4 rounded-xl shrink-0 bg-red-100 text-red-600">
+                      <AlertTriangle size={32} />
+                  </div>
+                  <p className="text-lg text-stone-700 font-bold leading-relaxed pt-1">{confirmation?.message}</p>
+               </div>
+            </Modal>
+          </div>
+        );
+      };
+
+      const App = () => {
+        const [currentUser, setCurrentUser] = useState(null);
+        const [currentView, setCurrentView] = useState('schedule');
+        const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+        const [therapists, setTherapists] = useState([]);
+        const [treatments, setTreatments] = useState([]);
+        const [appointments, setAppointments] = useState([]);
+        const [users, setUsers] = useState([]);
+        const [isInitialized, setIsInitialized] = useState(false);
+
+        useEffect(() => {
+          setTherapists(DataService.getTherapists());
+          setTreatments(DataService.getTreatments());
+          setAppointments(DataService.getAppointments());
+          setUsers(DataService.getUsers());
+          setIsInitialized(true);
+          
+          const loader = document.getElementById('loading');
+          if(loader) loader.style.display = 'none';
+        }, []);
+
+        useEffect(() => {
+          if (!isInitialized) return;
+          DataService.saveTherapists(therapists);
+        }, [therapists, isInitialized]);
+
+        useEffect(() => {
+          if (!isInitialized) return;
+          DataService.saveTreatments(treatments);
+        }, [treatments, isInitialized]);
+
+        useEffect(() => {
+          if (!isInitialized) return;
+          DataService.saveAppointments(appointments);
+        }, [appointments, isInitialized]);
+
+        useEffect(() => {
+          if (!isInitialized) return;
+          DataService.saveUsers(users);
+        }, [users, isInitialized]);
+
+        const handleUpdateTherapists = useCallback((data) => {
+          setTherapists(data);
+        }, []);
+
+        const handleUpdateTreatments = useCallback((data) => {
+          setTreatments(data);
+        }, []);
+
+        const handleUpdateUsers = useCallback((data) => {
+          setUsers(data);
+        }, []);
+
+        const handleAddAppointment = useCallback((newApt) => {
+          const apt = {
+              ...newApt,
+              id: `apt_${Date.now()}`,
+              createdAt: Date.now()
+          };
+          setAppointments(prev => [...prev, apt]);
+        }, []);
+
+        const handleUpdateAppointment = useCallback((id, updates) => {
+          setAppointments(prev => prev.map(a => a.id === id ? { ...a, ...updates } : a));
+        }, []);
+
+        const handleDeleteAppointment = useCallback((id) => {
+          setAppointments(prev => prev.filter(a => a.id !== id));
+        }, []);
+
+        const handleLogin = (user) => {
+          setCurrentUser(user);
+          setCurrentView('schedule');
+        };
+
+        const handleLogout = () => {
+          setCurrentUser(null);
+          setIsSidebarOpen(false);
+        };
+
+        const NavItem = ({ active, onClick, icon, label }) => (
+          <button 
+              onClick={onClick}
+              className={`w-full flex items-center gap-5 px-6 py-4.5 rounded-3xl text-lg font-bold transition-all ${active ? 'bg-brand-orange text-white shadow-xl shadow-brand-orange/20 translate-x-1' : 'text-stone-400 hover:bg-stone-800/50 hover:text-brand-yellow'}`}
+          >
+              {React.cloneElement(icon, { strokeWidth: active ? 3 : 2 })}
+              {label}
+          </button>
+        );
+
+        if (!currentUser) {
+          return <LoginView users={users} onLogin={handleLogin} />;
+        }
+
+        return (
+          <div className="min-h-screen bg-[#fffef5] flex flex-col md:flex-row font-medium relative">
+            <div className="bg-white border-b border-stone-100 px-4 py-4 md:hidden flex justify-between items-center sticky top-0 z-30 shadow-sm">
+               <div className="flex items-center gap-2 text-brand-orange font-black text-xl">
+                   <JialeLogo className="w-8 h-8" /> 佳樂身心診所
+               </div>
+               <button onClick={() => setIsSidebarOpen(!isSidebarOpen)} className="text-stone-600 p-2 bg-stone-50 rounded-xl">
+                  <Menu size={24} />
+               </button>
+            </div>
+
+            <aside className={`
+              fixed inset-y-0 left-0 z-40 w-80 bg-stone-900 text-white transform transition-transform duration-500 ease-in-out md:translate-x-0 md:sticky md:top-0 md:h-screen flex flex-col shadow-2xl md:shadow-none
+              ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}
+            `}>
+              <div className="p-10 flex items-center gap-5 border-b border-stone-800/50">
+                  <div className="bg-white p-2.5 rounded-2xl shadow-xl">
+                      <JialeLogo className="w-10 h-10" />
+                  </div>
+                  <div>
+                      <h1 className="font-black text-2xl tracking-tight leading-tight">佳樂身心診所</h1>
+                      <p className="text-[10px] text-brand-orange font-bold uppercase tracking-[0.3em]">Cheer Clinic</p>
+                  </div>
+              </div>
+
+              <nav className="p-6 space-y-3 mt-6 flex-1 overflow-y-auto">
+                  <NavItem 
+                      active={currentView === 'schedule'} 
+                      onClick={() => { setCurrentView('schedule'); setIsSidebarOpen(false); }}
+                      icon={<Calendar size={24} />}
+                      label="預約排程"
+                  />
+                  
+                  {currentUser.role === 'admin' && (
+                    <NavItem 
+                        active={currentView === 'reports'} 
+                        onClick={() => { setCurrentView('reports'); setIsSidebarOpen(false); }}
+                        icon={<BarChart3 size={24} />}
+                        label="統計月報表"
+                    />
+                  )}
+
+                  <NavItem 
+                      active={currentView === 'settings'} 
+                      onClick={() => { setCurrentView('settings'); setIsSidebarOpen(false); }}
+                      icon={<Settings size={24} />}
+                      label={currentUser.role === 'admin' ? '基本資料設定' : '備份 / 資料管理'}
+                  />
+              </nav>
+
+              <div className="p-8 border-t border-stone-800 space-y-6">
+                   <div className="flex items-center gap-4 px-3">
+                       <div className="w-12 h-12 rounded-xl bg-stone-800 border border-stone-700 flex items-center justify-center text-brand-yellow">
+                          <UserIcon size={24} strokeWidth={2.5} />
+                       </div>
+                       <div className="overflow-hidden">
+                           <p className="text-base font-black truncate">{currentUser.name}</p>
+                           <p className="text-[10px] text-stone-500 font-bold uppercase tracking-wider">{currentUser.role === 'admin' ? '管理員' : '櫃檯人員'}</p>
+                       </div>
+                   </div>
+                   
+                   <button 
+                      onClick={handleLogout}
+                      className="w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-stone-800/50 text-stone-400 text-sm font-bold hover:bg-red-500/10 hover:text-red-400 transition-all border border-stone-700/50"
+                   >
+                      <LogOut size={18} />
+                      登出系統
+                   </button>
+              </div>
+            </aside>
+
+            {isSidebarOpen && (
+              <div 
+                  className="fixed inset-0 bg-stone-900/60 backdrop-blur-sm z-30 md:hidden"
+                  onClick={() => setIsSidebarOpen(false)}
+              ></div>
+            )}
+
+            <main className="flex-1 p-4 md:p-12 overflow-y-auto min-h-screen">
+              <div className="max-w-7xl mx-auto space-y-6 md:space-y-10">
+                  {currentView === 'schedule' && (
+                      <ScheduleView 
+                          appointments={appointments}
+                          therapists={therapists}
+                          treatments={treatments}
+                          onAddAppointment={handleAddAppointment}
+                          onUpdateAppointment={handleUpdateAppointment}
+                          onDeleteAppointment={handleDeleteAppointment}
+                      />
+                  )}
+                  {currentView === 'reports' && (
+                      <ReportsView 
+                          appointments={appointments}
+                          therapists={therapists}
+                          treatments={treatments}
+                      />
+                  )}
+                  {currentView === 'settings' && (
+                      <SettingsView 
+                          currentUser={currentUser}
+                          therapists={therapists}
+                          treatments={treatments}
+                          users={users}
+                          onUpdateTherapists={handleUpdateTherapists}
+                          onUpdateTreatments={handleUpdateTreatments}
+                          onUpdateUsers={handleUpdateUsers}
+                      />
+                  )}
+              </div>
+            </main>
+          </div>
+        );
+      };
+
+      const rootElement = document.getElementById('root');
+      if (!rootElement) {
+        throw new Error("Could not find root element to mount to");
+      }
+
+      const root = createRoot(rootElement);
+      root.render(
+        <React.StrictMode>
+          <App />
+        </React.StrictMode>
+      );
+    </script>
+  <script type="module" src="/index.tsx"></script>
+</body>
+</html>
